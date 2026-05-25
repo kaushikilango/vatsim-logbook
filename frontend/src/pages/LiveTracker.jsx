@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { MapContainer, TileLayer, Polyline, CircleMarker, Popup, useMapEvents } from 'react-leaflet'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -18,12 +18,36 @@ function altColor(alt) {
   return '#fbbf24'                     // yellow  — low / approach
 }
 
+// Catmull-Rom spline — smooth curves between track points
+function catmullRomInterp(p0, p1, p2, p3, t) {
+  const t2 = t * t, t3 = t2 * t
+  const cr = (a, b, c, d) =>
+    0.5 * ((2*b) + (-a + c)*t + (2*a - 5*b + 4*c - d)*t2 + (-a + 3*b - 3*c + d)*t3)
+  return { lat: cr(p0.lat, p1.lat, p2.lat, p3.lat), lng: cr(p0.lng, p1.lng, p2.lng, p3.lng), alt: p1.alt + (p2.alt - p1.alt) * t }
+}
+
+const SMOOTH_STEPS = 6
+
+function smoothTrail(trail) {
+  if (trail.length < 2) return trail
+  const n = trail.length, out = []
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = trail[Math.max(0, i - 1)], p1 = trail[i]
+    const p2 = trail[i + 1], p3 = trail[Math.min(n - 1, i + 2)]
+    out.push(p1)
+    for (let j = 1; j < SMOOTH_STEPS; j++)
+      out.push(catmullRomInterp(p0, p1, p2, p3, j / SMOOTH_STEPS))
+  }
+  out.push(trail[n - 1])
+  return out
+}
+
 // Fading, altitude-coloured segments from trail array [{lat,lng,alt}]
 function buildSegments(trail) {
   if (trail.length < 2) return []
   const total = trail.length
   return trail.slice(1).map((pt, i) => {
-    const recency = (i + 1) / total           // 0 = oldest, 1 = newest
+    const recency = (i + 1) / total
     return {
       positions: [[trail[i].lat, trail[i].lng], [pt.lat, pt.lng]],
       color:   altColor(pt.alt),
@@ -37,13 +61,13 @@ function buildSegments(trail) {
 function aircraftIcon(heading) {
   return L.divIcon({
     className: '',
-    html: `<div style="transform:rotate(${heading}deg);width:36px;height:36px;display:flex;align-items:center;justify-content:center">
-      <svg viewBox="0 0 24 24" width="30" height="30" fill="#58a6ff"
-           style="filter:drop-shadow(0 0 6px #58a6ffcc)">
+    html: `<div style="transform:rotate(${heading}deg);width:44px;height:44px;display:flex;align-items:center;justify-content:center">
+      <svg viewBox="0 0 24 24" width="38" height="38" fill="#58a6ff"
+           style="filter:drop-shadow(0 1px 3px rgba(0,0,0,0.8))">
         <path d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/>
       </svg>
     </div>`,
-    iconAnchor: [18, 18],
+    iconAnchor: [22, 22],
   })
 }
 
@@ -140,7 +164,8 @@ export default function LiveTracker() {
     idleTimer.current = setTimeout(() => setAutoPan(true), 5000)
   }
 
-  const segments = buildSegments(trail)
+  const smoothed = useMemo(() => smoothTrail(trail), [trail])
+  const segments = useMemo(() => buildSegments(smoothed), [smoothed])
   const center   = position ? [position.lat, position.lng] : [20, 0]
   const zoom     = position ? 7 : 2
 
