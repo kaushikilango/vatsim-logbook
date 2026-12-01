@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from db import init_db
 from poller.poller import run_poller, set_broadcast
 from .routes import router
+from .plan import router as plan_router
 
 logging.basicConfig(
     level=logging.INFO,
@@ -59,6 +60,7 @@ app.add_middleware(
 )
 
 app.include_router(router, prefix="/api")
+app.include_router(plan_router, prefix="/api")
 
 
 @app.websocket("/ws/live")

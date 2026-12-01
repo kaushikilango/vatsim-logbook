@@ -2,9 +2,17 @@ const BASE = import.meta.env.VITE_API_URL ?? ''
 
 async function get(url) {
   const r = await fetch(BASE + url)
-  if (!r.ok) throw new Error(`${r.status} ${r.statusText}`)
+  if (!r.ok) {
+    // FastAPI puts a human-readable reason in `detail` — surface it.
+    const body = await r.json().catch(() => null)
+    throw new Error(body?.detail ? String(body.detail) : `${r.status} ${r.statusText}`)
+  }
   return r.json()
 }
+
+const qs = (params) => new URLSearchParams(
+  Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')
+).toString()
 
 export const api = {
   flights: (limit = 100, offset = 0, filters = {}) => {
@@ -21,6 +29,15 @@ export const api = {
 
   track: (id) =>
     get(`/api/flights/${id}/track`),
+
+  planned: (id) =>
+    get(`/api/flights/${id}/planned`),
+
+  prefilePlanned: () =>
+    get('/api/prefile/planned'),
+
+  atis: (icao) =>
+    get(`/api/atis/${encodeURIComponent(icao)}`),
 
   globe: () =>
     get('/api/globe'),
@@ -41,6 +58,16 @@ export const api = {
 
   status: () =>
     get('/api/status'),
+
+  plan: {
+    aircraft:  ()       => get('/api/plan/aircraft'),
+    navdata:   ()       => get('/api/plan/navdata'),
+    search:    (q)      => get(`/api/plan/airports/search?${qs({ q })}`),
+    reachable: (params) => get(`/api/plan/reachable?${qs(params)}`),
+    route:     (params) => get(`/api/plan/route?${qs(params)}`),
+    simbrief:  (user)   => get(`/api/plan/simbrief?${qs({ user })}`),
+    flights:   (params) => get(`/api/plan/flights?${qs(params)}`),
+  },
 
   wsUrl: () => {
     const base = import.meta.env.VITE_API_URL ?? window.location.origin

@@ -5,9 +5,12 @@ import { useLive } from '../hooks/useLive'
 import { api } from '../api'
 import { AreaChart, Area, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine } from 'recharts'
 import { MapContainer, TileLayer as LeafletTileLayer, Polyline, CircleMarker, Marker, useMap } from 'react-leaflet'
+import { TILE_URL, TILE_ATTRIBUTION, TILE_SUBDOMAINS } from '../utils/basemap'
+import { unwrapTrack, PAN_BOUNDS } from '../utils/geo'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import WeatherBlock from '../components/WeatherBlock'
+import MapLimits from '../components/MapLimits'
 import { fmt, fmtTime, fmtTimeDate } from '../utils/time'
 
 // Altitude colour bands (matches LiveTracker)
@@ -51,7 +54,9 @@ function smoothPath(positions) {
   return out
 }
 
-// Fading altitude-coloured segments from (smoothed) positions array
+// Fading altitude-coloured segments from (smoothed) positions array.
+// Longitudes arrive unwrapped, so a dateline crossing stays one continuous
+// line running into the next copy of the world.
 function buildSegments(positions) {
   if (positions.length < 2) return []
   const total = positions.length
@@ -190,8 +195,15 @@ export default function FlightDetail() {
     api.airport(flight.arrival).then(setArrAirport).catch(() => {})
   }, [flight?.arrival, isLive])
 
+  // Unwrapped so a track crossing the dateline continues into the next world
+  // copy instead of drawing a line back across the whole map
   const allPositions = useMemo(() =>
-    [...positions, ...livePositions], [positions, livePositions])
+    unwrapTrack([...positions, ...livePositions], 'longitude'), [positions, livePositions])
+
+  // Unwrapping a prefix matches the prefix of the unwrap, so this is just the
+  // historical part of the same continuous track
+  const fitPositions = useMemo(() =>
+    allPositions.slice(0, positions.length), [allPositions, positions.length])
 
   useEffect(() => {
     if (!replay || !playing) { clearInterval(intervalRef.current); return }
@@ -422,12 +434,15 @@ export default function FlightDetail() {
               zoom={2}
               style={{ width: '100%', height: '100%' }}
               zoomControl={false}
+              maxBounds={PAN_BOUNDS}
+              maxBoundsViscosity={1}
             >
-              <MapReady positions={positions} />
+              <MapLimits />
+              <MapReady positions={fitPositions} />
               <LeafletTileLayer
-                url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-                attribution='&copy; <a href="https://carto.com/">CARTO</a>'
-                subdomains="abcd"
+                url={TILE_URL}
+                attribution={TILE_ATTRIBUTION}
+                subdomains={TILE_SUBDOMAINS}
                 maxZoom={19}
               />
 

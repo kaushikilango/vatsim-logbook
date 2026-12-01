@@ -19,6 +19,95 @@ def set_broadcast(fn: Callable[[dict], Awaitable[None]]):
     _ws_broadcast = fn
 
 
+# Per-airport view of the whole network, refreshed every poll, for the Plan
+# page: which positions are staffed and how many pilots are filed in/out.
+_FACILITY = {2: "DEL", 3: "GND", 4: "TWR", 5: "APP"}
+_FACILITY_ORDER = ["DEL", "GND", "TWR", "APP", "ATIS"]
+_network: dict = {"atc": {}, "traffic": {}, "updated": None}
+_atis: dict[str, list] = {}   # airport → VATSIM ATIS stations (text, letter, freq)
+
+
+def _callsign_airport(callsign: str) -> str | None:
+    """EGLL_TWR -> EGLL; US callsigns drop the K (JFK_TWR -> KJFK)."""
+    prefix = callsign.split("_")[0].upper()
+    if len(prefix) == 4 and prefix.isalpha():
+        return prefix
+    if len(prefix) == 3 and prefix.isalpha():
+        return "K" + prefix
+    return None
+
+
+def _index_network(data: dict, ts: str):
+    global _network, _atis
+    atc: dict[str, set] = {}
+    for c in data.get("controllers", []):
+        pos = _FACILITY.get(c.get("facility"))
+        apt = _callsign_airport(c.get("callsign", ""))
+        if pos and apt:
+            atc.setdefault(apt, set()).add(pos)
+    atis: dict[str, list] = {}
+    for a in data.get("atis", []):
+        apt = _callsign_airport(a.get("callsign", ""))
+        if apt:
+            atc.setdefault(apt, set()).add("ATIS")
+            cs = a.get("callsign", "").upper()
+            atis.setdefault(apt, []).append({
+                "callsign": cs,
+                # KDCA_D_ATIS / KDCA_A_ATIS → departure / arrival ATIS
+                "type": "dep" if "_D_" in cs else "arr" if "_A_" in cs else "combined",
+                "code": a.get("atis_code"),
+                "frequency": a.get("frequency"),
+                "text": " ".join(a.get("text_atis") or []),
+                "updated": a.get("last_updated"),
+            })
+    _atis = atis
+    traffic: dict[str, int] = {}
+    for p in data.get("pilots", []):
+        fp = p.get("flight_plan") or {}
+        for apt in {fp.get("departure"), fp.get("arrival")} - {None, ""}:
+            traffic[apt] = traffic.get(apt, 0) + 1
+    _network = {
+        "atc": {k: [p for p in _FACILITY_ORDER if p in v] for k, v in atc.items()},
+        "traffic": traffic,
+        "updated": ts,
+    }
+
+
+def network_snapshot() -> dict:
+    return _network
+
+
+def atis_snapshot(icao: str) -> list:
+    return _atis.get(icao, [])
+
+
+# This pilot's prefiled flight plan (VATSIM `prefiles`, keyed by CID), shown
+# on the live tracker before connecting. Disappears from the feed on connect.
+_prefile: dict | None = None
+_PREFILE_KEYS = ["flight_rules", "aircraft", "aircraft_short", "departure", "arrival",
+                 "alternate", "cruise_tas", "altitude", "deptime", "enroute_time",
+                 "fuel_time", "route", "remarks"]
+
+
+def prefile_snapshot() -> dict | None:
+    return _prefile
+
+
+async def _update_prefile(data: dict):
+    global _prefile
+    pre = next((p for p in data.get("prefiles", []) if p.get("cid") == VATSIM_CID), None)
+    new = None
+    if pre:
+        fp = pre.get("flight_plan") or {}
+        new = {"callsign": pre.get("callsign"), "last_updated": pre.get("last_updated"),
+               **{k: fp.get(k) for k in _PREFILE_KEYS}}
+    if new != _prefile:
+        _prefile = new
+        log.info("Prefile %s", f"{new['callsign']} {new['departure']}→{new['arrival']}" if new else "cleared")
+        if _ws_broadcast:
+            await _ws_broadcast({"type": "prefile", "prefile": new})
+
+
 async def restore_state():
     """On server restart, find any flight left open in the DB and resume it."""
     global _active_flight_id
@@ -42,6 +131,8 @@ async def poll_once():
     if ts == _last_timestamp:
         return
     _last_timestamp = ts
+    _index_network(data, ts)
+    await _update_prefile(data)
 
     me = next((p for p in data["pilots"] if p["cid"] == VATSIM_CID), None)
 

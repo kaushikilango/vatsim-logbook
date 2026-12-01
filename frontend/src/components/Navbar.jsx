@@ -6,6 +6,7 @@ const navStyle = {
   padding: '0 24px', height: 52,
   background: 'var(--surface)', borderBottom: '1px solid var(--border)',
   position: 'sticky', top: 0, zIndex: 1000,
+  overflowX: 'auto', whiteSpace: 'nowrap',
 }
 
 const linkStyle = ({ isActive }) => ({
@@ -26,6 +27,7 @@ export default function Navbar() {
       <NavLink to="/stats" style={linkStyle}>Stats</NavLink>
       <NavLink to="/globe" style={linkStyle}>Globe</NavLink>
       <NavLink to="/live"  style={linkStyle}>Live Tracker</NavLink>
+      <NavLink to="/plan"  style={linkStyle}>Plan</NavLink>
       <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6 }}>
         <span style={{
           width: 8, height: 8, borderRadius: '50%',

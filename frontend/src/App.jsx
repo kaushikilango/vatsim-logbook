@@ -5,6 +5,7 @@ import Globe from './pages/Globe'
 import LiveTracker from './pages/LiveTracker'
 import FlightDetail from './pages/FlightDetail'
 import Stats from './pages/Stats'
+import Plan from './pages/Plan'
 
 export default function App() {
   return (
@@ -16,6 +17,7 @@ export default function App() {
         <Route path="/globe"      element={<Globe />} />
         <Route path="/live"       element={<LiveTracker />} />
         <Route path="/flight/:id" element={<FlightDetail />} />
+        <Route path="/plan"       element={<Plan />} />
         <Route path="*"           element={<Navigate to="/" />} />
       </Routes>
     </BrowserRouter>

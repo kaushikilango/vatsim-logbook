@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Marker, useMap } from 'react-leaflet'
 import L from 'leaflet'
 import { api } from '../api'
+import { alignLng } from '../utils/geo'
 
 const RWY_ZOOM_MIN = 13
 
@@ -28,8 +29,9 @@ function rwyLabelIcon(ident, heading) {
 }
 
 // Renders threshold number markers for one airport, visible only at zoom ≥ 13.
-// Must be rendered inside a react-leaflet MapContainer.
-export default function Runways({ icao }) {
+// Must be rendered inside a react-leaflet MapContainer. `refLng` is the
+// longitude of the world copy the rest of the map is drawn in (see utils/geo).
+export default function Runways({ icao, refLng }) {
   const map = useMap()
   const [runways, setRunways] = useState([])
   const [zoom, setZoom] = useState(() => map.getZoom())
@@ -55,11 +57,11 @@ export default function Runways({ icao }) {
     const heLon = rwy.he_lon + (rwy.le_lon - rwy.he_lon) * 0.08
     return [
       rwy.le_ident && (
-        <Marker key={`le${i}`} position={[leLat, leLon]}
+        <Marker key={`le${i}`} position={[leLat, alignLng(leLon, refLng ?? leLon)]}
           icon={rwyLabelIcon(rwy.le_ident, rwy.le_heading)} interactive={false} />
       ),
       rwy.he_ident && (
-        <Marker key={`he${i}`} position={[heLat, heLon]}
+        <Marker key={`he${i}`} position={[heLat, alignLng(heLon, refLng ?? heLon)]}
           icon={rwyLabelIcon(rwy.he_ident, rwy.he_heading)} interactive={false} />
       ),
     ].filter(Boolean)

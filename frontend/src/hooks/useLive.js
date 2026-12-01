@@ -4,6 +4,7 @@ import { api } from '../api'
 export function useLive() {
   const [position, setPosition] = useState(null)
   const [online, setOnline] = useState(false)
+  const [prefile, setPrefile] = useState(null)   // this pilot's VATSIM prefile, if any
   const ws = useRef(null)
   const closed = useRef(false)
   const pingRef = useRef(null)
@@ -12,6 +13,7 @@ export function useLive() {
   useEffect(() => {
     api.status().then(s => {
       if (s.online) setOnline(true)
+      setPrefile(s.prefile ?? null)
     }).catch(() => {})
   }, [])
 
@@ -28,6 +30,8 @@ export function useLive() {
         if (msg.type === 'position') {
           setOnline(true)
           setPosition(msg)
+        } else if (msg.type === 'prefile') {
+          setPrefile(msg.prefile)
         } else if (msg.type === 'offline') {
           setOnline(false)
           setPosition(null)
@@ -54,5 +58,5 @@ export function useLive() {
     }
   }, [])
 
-  return { position, online }
+  return { position, online, prefile }
 }

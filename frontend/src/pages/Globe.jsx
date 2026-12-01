@@ -25,7 +25,6 @@ const LEGEND = [
   { color: COLOR.narrowbody, label: 'Narrowbody' },
   { color: COLOR.other,      label: 'Other / unknown' },
   { color: COLOR.active,     label: 'Active flight' },
-  { color: COLOR.airport,    label: 'Airport' },
 ]
 
 function buildArcs(flights) {
@@ -98,7 +97,6 @@ export default function GlobePage() {
     const el = mountRef.current
 
     const arcs = buildArcs(flights)
-    const pts  = buildPoints(flights)
 
     const g = Globe()(el)
       .width(el.clientWidth)
@@ -113,19 +111,14 @@ export default function GlobePage() {
       .arcEndLng(d => d.endLng)
       .arcColor(d => arcColor(d))
       .arcAltitudeAutoScale(0.35)
-      .arcStroke(d => d.isActive ? 1.2 : 0.5)
+      .arcStroke(d => d.isActive ? 0.3 : 0.1)
       .arcDashLength(d => d.isActive ? 0.4 : 1)
       .arcDashGap(d => d.isActive ? 0.15 : 0)
       .arcDashAnimateTime(d => d.isActive ? 2000 : 0)
       .arcLabel(() => '')
       .onArcHover(arc => setHovered(arc ?? null))
       .onArcClick(arc => { arcClicked.current = true; setSelected(arc) })
-      // ── Airport dots ──────────────────────────────────────────────────────
-      .pointsData(pts)
-      .pointColor(() => COLOR.airport)
-      .pointAltitude(0.005)
-      .pointRadius(0.3)
-      .pointLabel(() => '')
+      .pointsData([])
 
     globeRef.current = g
 

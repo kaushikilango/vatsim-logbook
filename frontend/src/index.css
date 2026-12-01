@@ -25,3 +25,82 @@ a:hover { text-decoration: underline; }
 
 .leaflet-container { background: #111 !important; }
 .leaflet-tile { filter: brightness(0.7) saturate(0.5); }
+
+/* ── Plan page ─────────────────────────────────────────────── */
+.plan-tabs {
+  display: flex; gap: 4px; padding: 0 20px; border-bottom: 1px solid var(--border);
+  background: var(--surface); flex-shrink: 0; overflow-x: auto;
+}
+.plan-tabs button {
+  background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted);
+  padding: 10px 14px 8px; cursor: pointer; text-align: left; display: flex; flex-direction: column;
+}
+.plan-tabs button span { font-weight: 600; font-size: 14px; }
+.plan-tabs button small { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.plan-tabs button.active { color: var(--text); border-bottom-color: var(--accent); }
+
+.plan-split { display: grid; grid-template-columns: 380px 1fr; height: 100%; }
+.plan-side {
+  border-right: 1px solid var(--border); padding: 16px; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 16px; background: var(--bg);
+}
+.plan-map { position: relative; min-height: 0; }
+.plan-row {
+  display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 6px; cursor: pointer;
+}
+.plan-row:hover { background: rgba(255,255,255,0.04); }
+
+.plan-empty {
+  position: absolute; inset: 0; z-index: 500; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; text-align: center; pointer-events: none;
+  background: radial-gradient(ellipse at center, rgba(13,17,23,0.55), rgba(13,17,23,0.85));
+}
+.plan-legend {
+  position: absolute; bottom: 24px; left: 16px; z-index: 500; background: rgba(22,27,34,0.92);
+  border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+}
+.plan-selected {
+  position: absolute; top: 16px; right: 16px; z-index: 600; width: 330px; max-width: calc(100% - 32px);
+  background: rgba(22,27,34,0.96); border: 1px solid var(--border); border-radius: 10px;
+  padding: 14px 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+}
+.plan-origin { width: 18px; height: 18px; position: relative; }
+.plan-origin span, .plan-origin::after {
+  position: absolute; inset: 3px; border-radius: 50%; background: #f0883e; border: 2px solid #0d1117; content: '';
+}
+.plan-origin::after { inset: 0; background: transparent; border: 2px solid #f0883e; animation: plan-pulse 2s ease-out infinite; }
+@keyframes plan-pulse { from { transform: scale(0.6); opacity: 1; } to { transform: scale(2.4); opacity: 0; } }
+
+.plan-form { display: grid; grid-template-columns: 1fr 1fr 220px 100px 210px; gap: 10px; }
+.plan-grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; }
+
+.fix-label.leaflet-tooltip {
+  background: rgba(13,17,23,0.85); color: #e6edf3; border: 1px solid #30363d; border-radius: 4px;
+  font: 600 10px ui-monospace, Menlo, monospace; padding: 0 4px; box-shadow: none;
+}
+.fix-label.leaflet-tooltip-top::before { display: none; }
+
+.dual-range { position: relative; height: 28px; }
+.dual-range-track, .dual-range-fill { position: absolute; top: 12px; height: 4px; border-radius: 2px; }
+.dual-range-track { left: 0; right: 0; background: var(--border); }
+.dual-range-fill { background: var(--accent); }
+.dual-range input {
+  position: absolute; left: 0; top: 4px; width: 100%; margin: 0; height: 20px;
+  -webkit-appearance: none; appearance: none; background: transparent; pointer-events: none;
+}
+.dual-range input::-webkit-slider-thumb {
+  -webkit-appearance: none; pointer-events: auto; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--text); border: 3px solid var(--accent); cursor: grab;
+}
+.dual-range input::-moz-range-thumb {
+  pointer-events: auto; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--text); border: 3px solid var(--accent); cursor: grab;
+}
+
+@media (max-width: 900px) {
+  .plan-navdata { display: none; }
+  .plan-split { grid-template-columns: 1fr; grid-template-rows: auto 60vh; height: auto; }
+  .plan-side { border-right: 0; border-bottom: 1px solid var(--border); max-height: none; }
+  .plan-form { grid-template-columns: 1fr 1fr; }
+  .plan-grid-2 { grid-template-columns: 1fr; }
+}

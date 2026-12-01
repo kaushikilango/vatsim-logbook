@@ -2,7 +2,9 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import subprocess
+import time
 
 import httpx
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -10,6 +12,7 @@ from fastapi.responses import JSONResponse
 
 from config import VATSIM_CID, WEBHOOK_SECRET
 from db import get_db
+from .routeparse import planned_route
 
 _AWC_BASE = "https://aviationweather.gov/api/data"
 
@@ -107,6 +110,34 @@ async def get_track(flight_id: int):
     if not rows:
         raise HTTPException(404, "No track data for this flight")
     return [dict(r) for r in rows]
+
+
+@router.get("/flights/{flight_id}/planned")
+async def get_planned(flight_id: int):
+    """Expected path from the filed flight plan (see app/routeparse.py)."""
+    async with get_db() as conn:
+        f = await conn.fetchrow(
+            "SELECT departure, arrival, route FROM flights WHERE id = $1", flight_id)
+        if f is None:
+            raise HTTPException(404, "Flight not found")
+        if not f["departure"] or not f["arrival"]:
+            raise HTTPException(404, "No flight plan filed")
+        saved = await conn.fetchrow(
+            "SELECT route, data FROM planned_routes WHERE flight_id = $1", flight_id)
+        if saved and saved["route"] == f["route"]:
+            return json.loads(saved["data"])
+
+        plan = await planned_route(conn, f["departure"], f["arrival"], f["route"] or "")
+        if plan is None:
+            raise HTTPException(404, "Unknown departure or arrival airport")
+        plan["route"] = f["route"]
+        if plan["source"] == "simbrief":
+            await conn.execute("""
+                INSERT INTO planned_routes (flight_id, route, data) VALUES ($1, $2, $3)
+                ON CONFLICT (flight_id) DO UPDATE SET route = EXCLUDED.route,
+                    data = EXCLUDED.data, created_at = now()""",
+                flight_id, f["route"], json.dumps(plan))
+        return plan
 
 
 @router.get("/globe")
@@ -261,12 +292,28 @@ async def get_runways(icao: str):
 
 @router.get("/status")
 async def status():
-    from poller.poller import _active_flight_id, _last_timestamp
+    from poller.poller import _active_flight_id, _last_timestamp, prefile_snapshot
     return {
         "online": _active_flight_id is not None,
         "flight_id": _active_flight_id,
         "last_poll": _last_timestamp,
+        "prefile": prefile_snapshot(),
     }
+
+
+@router.get("/prefile/planned")
+async def prefile_planned():
+    """Expected path for the current prefile (same resolver as live flights)."""
+    from poller.poller import prefile_snapshot
+    pre = prefile_snapshot()
+    if not pre or not pre.get("departure") or not pre.get("arrival"):
+        raise HTTPException(404, "No prefile")
+    async with get_db() as conn:
+        plan = await planned_route(conn, pre["departure"], pre["arrival"], pre.get("route") or "")
+    if plan is None:
+        raise HTTPException(404, "Unknown departure or arrival airport")
+    plan["route"] = pre.get("route")
+    return plan
 
 
 @router.post("/webhook/deploy")
@@ -294,6 +341,46 @@ async def webhook_deploy(request: Request):
     )
     log.info("Deploy triggered via GitHub webhook")
     return {"status": "deploying"}
+
+
+# Real-world D-ATIS (US airports only), from the community atis.info feed.
+_DATIS_URL = "https://atis.info/api/{}"
+_DATIS_TTL = 120
+_datis_cache: dict[str, tuple[float, list]] = {}
+
+
+async def _real_datis(icao: str) -> list:
+    now = time.time()
+    hit = _datis_cache.get(icao)
+    if hit and now - hit[0] < _DATIS_TTL:
+        return hit[1]
+    entries = []
+    try:
+        async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
+            r = await client.get(_DATIS_URL.format(icao))
+        data = r.json() if r.status_code == 200 else None
+        if isinstance(data, list):
+            entries = [{"type": d.get("type") or "combined", "code": d.get("code"),
+                        "frequency": None, "text": d.get("datis") or "",
+                        "updated": d.get("updatedAt")} for d in data if d.get("datis")]
+    except Exception as e:
+        log.info("D-ATIS %s unavailable: %s", icao, e)
+    _datis_cache[icao] = (now, entries)
+    return entries
+
+
+@router.get("/atis/{icao}")
+async def atis(icao: str):
+    """ATIS for an airport: VATSIM controller ATIS if online, else real-world D-ATIS."""
+    from poller.poller import atis_snapshot
+    icao = icao.strip().upper()
+    if not re.fullmatch(r"[A-Z0-9]{3,4}", icao):
+        raise HTTPException(400, "Bad airport code")
+    if (entries := atis_snapshot(icao)):
+        return {"icao": icao, "source": "vatsim", "entries": entries}
+    if (entries := await _real_datis(icao)):
+        return {"icao": icao, "source": "real", "entries": entries}
+    return {"icao": icao, "source": None, "entries": []}
 
 
 @router.get("/weather/metar/{icao}")
